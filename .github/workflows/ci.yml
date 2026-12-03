@@ -1,0 +1,34 @@
+name: Validate and Build Blueprint Catalog
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Validate blueprints and compiled compose configs
+        run: node scripts/validate.mjs --docker
+
+      - name: Build static catalog assets
+        run: node scripts/build-catalog.mjs
+
+      - name: Upload built catalog artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: servus-blueprints-catalog
+          path: dist/
+          if-no-files-found: error

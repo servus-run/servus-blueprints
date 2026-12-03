@@ -1,0 +1,17 @@
+{
+  "name": "servus-blueprints",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Public open-source catalog of Servus application blueprints.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "validate": "node scripts/validate.mjs",
+    "validate:docker": "node scripts/validate.mjs --docker",
+    "build": "node scripts/build-catalog.mjs",
+    "check": "node scripts/validate.mjs --docker && node scripts/build-catalog.mjs"
+  }
+}

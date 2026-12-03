@@ -6,7 +6,11 @@
   },
   "routes": [
     {
-      "pattern": "templates.servus.run",
+      "pattern": "blueprints.servus.run",
+      "custom_domain": true
+    },
+    {
+      "pattern": "blueprint.servus.run",
       "custom_domain": true
     }
   ]

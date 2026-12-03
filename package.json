@@ -12,6 +12,8 @@
     "validate": "node scripts/validate.mjs",
     "validate:docker": "node scripts/validate.mjs --docker",
     "build": "node scripts/build-catalog.mjs",
-    "check": "node scripts/validate.mjs --docker && node scripts/build-catalog.mjs"
+    "check": "node scripts/validate.mjs --docker && node scripts/build-catalog.mjs",
+    "deploy:dry-run": "node scripts/validate.mjs && node scripts/build-catalog.mjs && npx --yes wrangler@4 deploy --dry-run",
+    "deploy": "node scripts/validate.mjs && node scripts/build-catalog.mjs && npx --yes wrangler@4 deploy"
   }
 }

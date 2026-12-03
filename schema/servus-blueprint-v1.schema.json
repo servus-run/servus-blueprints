@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://templates.servus.run/schema/servus-blueprint-v1.schema.json",
+  "$id": "https://blueprints.servus.run/schema/servus-blueprint-v1.schema.json",
   "title": "Servus Blueprint v1",
   "description": "Schema for Servus 1-click deployable application blueprints.",
   "type": "object",

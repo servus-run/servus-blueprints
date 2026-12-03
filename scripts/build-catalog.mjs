@@ -7,7 +7,7 @@ const ROOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BLUEPRINTS_DIR = join(ROOT_DIR, 'blueprints');
 const SCHEMA_SRC = join(ROOT_DIR, 'schema', 'servus-blueprint-v1.schema.json');
 const DIST_DIR = join(ROOT_DIR, 'dist');
-const PUBLIC_SCHEMA_URL = 'https://templates.servus.run/schema/servus-blueprint-v1.schema.json';
+const PUBLIC_SCHEMA_URL = 'https://blueprints.servus.run/schema/servus-blueprint-v1.schema.json';
 
 function canonicalJson(value) {
   if (value === null || typeof value !== 'object') {
@@ -48,7 +48,7 @@ function main() {
   const catalogVersion = process.env.CATALOG_VERSION || `${generatedAt.slice(0, 10)}-${sha256.slice(0, 8)}`;
 
   rmSync(DIST_DIR, { recursive: true, force: true });
-  mkdirSync(join(DIST_DIR, 'templates'), { recursive: true });
+  mkdirSync(join(DIST_DIR, 'blueprints'), { recursive: true });
   mkdirSync(join(DIST_DIR, 'schema'), { recursive: true });
 
   const catalog = {
@@ -64,7 +64,7 @@ function main() {
 
   for (const blueprint of catalogTemplates) {
     const out = { $schema: PUBLIC_SCHEMA_URL, ...blueprint };
-    writeFileSync(join(DIST_DIR, 'templates', `${blueprint.id}.json`), JSON.stringify(out, null, 2) + '\n');
+    writeFileSync(join(DIST_DIR, 'blueprints', `${blueprint.id}.json`), JSON.stringify(out, null, 2) + '\n');
   }
 
   writeFileSync(
@@ -75,7 +75,7 @@ function main() {
       '  Cache-Control: public, max-age=300, stale-while-revalidate=3600',
       '  Content-Type: application/json; charset=utf-8',
       '',
-      '/templates/*',
+      '/blueprints/*',
       '  Access-Control-Allow-Origin: *',
       '  Cache-Control: public, max-age=300, stale-while-revalidate=3600',
       '  Content-Type: application/json; charset=utf-8',
@@ -91,7 +91,7 @@ function main() {
   const listItems = catalogTemplates
     .map(
       bp =>
-        `<li><strong>${escapeHtml(bp.name)}</strong> (<code>${escapeHtml(bp.id)}</code>, ${escapeHtml(bp.version)}) - ${escapeHtml(bp.tagline)} - <a href="/templates/${encodeURIComponent(bp.id)}.json">blueprint.json</a></li>`,
+        `<li><strong>${escapeHtml(bp.name)}</strong> (<code>${escapeHtml(bp.id)}</code>, ${escapeHtml(bp.version)}) - ${escapeHtml(bp.tagline)} - <a href="/blueprints/${encodeURIComponent(bp.id)}.json">blueprint.json</a></li>`,
     )
     .join('\n      ');
 
@@ -116,7 +116,7 @@ function main() {
     <li>Catalog JSON: <a href="/catalog.json">/catalog.json</a> (version <code>${escapeHtml(catalogVersion)}</code>, sha256 <code>${escapeHtml(sha256.slice(0, 16))}...</code>)</li>
     <li>Blueprint Schema: <a href="/schema/servus-blueprint-v1.schema.json">/schema/servus-blueprint-v1.schema.json</a></li>
   </ul>
-  <h2>Templates (${catalogTemplates.length})</h2>
+  <h2>Blueprints (${catalogTemplates.length})</h2>
   <ul>
       ${listItems}
   </ul>

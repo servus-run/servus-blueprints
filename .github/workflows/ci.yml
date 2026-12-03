@@ -32,3 +32,33 @@ jobs:
           name: servus-blueprints-catalog
           path: dist/
           if-no-files-found: error
+
+  deploy:
+    needs: validate-and-build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Download built catalog artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: servus-blueprints-catalog
+          path: dist/
+
+      - name: Deploy static assets to Cloudflare Workers
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "CLOUDFLARE_API_TOKEN secret is not set; skipping automatic Cloudflare deploy."
+            exit 0
+          fi
+          npx --yes wrangler@4 deploy

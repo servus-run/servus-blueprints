@@ -6,10 +6,10 @@ Public open-source catalog of 1-click application blueprints (`servus-blueprint/
 
 Each directory under `blueprints/<id>/` contains a typed `blueprint.json` document defining container images, pinned tags, generated secrets, HTTP domain slots, resource profiles, optional inline config files, and user inputs.
 
-CI validates every blueprint against Compose parsing rules and builds a static `dist/` bundle deployed to `https://templates.servus.run`:
+CI validates every blueprint against Compose parsing rules and builds a static `dist/` bundle deployed to `https://blueprints.servus.run` (also aliased at `https://blueprint.servus.run`):
 
 - `/catalog.json`: Signed/hashed `servus-catalog/v1` index fetched by Servus Panel
-- `/templates/<id>.json`: Individual blueprint files you can inspect, fork, or paste into Servus Panel
+- `/blueprints/<id>.json`: Individual blueprint files you can inspect, fork, or paste into Servus Panel
 - `/schema/servus-blueprint-v1.schema.json`: JSON Schema (Draft 2020-12) for editor validation
 
 ## Repository layout
@@ -37,13 +37,23 @@ node scripts/build-catalog.mjs
 
 ## Connecting a Servus Panel
 
-Servus Panel fetches `https://templates.servus.run/catalog.json` by default. You can point it to any fork or mirror with:
+Servus Panel fetches `https://blueprints.servus.run/catalog.json` by default. You can point it to any fork or mirror with:
 
 ```bash
-PANEL_TEMPLATES_CATALOG_URL=https://templates.example.com/catalog.json
+PANEL_TEMPLATES_CATALOG_URL=https://blueprints.example.com/catalog.json
 ```
 
 You can also paste any single blueprint JSON or YAML directly inside the Servus Panel **Templates -> Paste Blueprint** view and deploy it without adding it to a remote catalog first.
+
+## Cloudflare deployment
+
+Deploy manually with Wrangler:
+
+```bash
+npm run deploy
+```
+
+For automatic GitHub Actions deployment on push to `main`, configure `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in repository secrets.
 
 ## Contributing a blueprint
 

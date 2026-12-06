@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { renderCatalogHtml } from './catalog-ui.mjs';
 
 const ROOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BLUEPRINTS_DIR = join(ROOT_DIR, 'blueprints');
@@ -20,14 +21,6 @@ function canonicalJson(value) {
     .filter(key => value[key] !== undefined)
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   return '{' + keys.map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',') + '}';
-}
-
-function escapeHtml(text) {
-  return String(text)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 function main() {
@@ -88,41 +81,15 @@ function main() {
     ].join('\n'),
   );
 
-  const listItems = catalogTemplates
-    .map(
-      bp =>
-        `<li><strong>${escapeHtml(bp.name)}</strong> (<code>${escapeHtml(bp.id)}</code>, ${escapeHtml(bp.version)}) - ${escapeHtml(bp.tagline)} - <a href="/blueprints/${encodeURIComponent(bp.id)}.json">blueprint.json</a></li>`,
-    )
-    .join('\n      ');
-
   writeFileSync(
     join(DIST_DIR, 'index.html'),
-    `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Servus Blueprints Catalog</title>
-  <style>
-    body { font-family: ui-sans-serif, system-ui, sans-serif; max-width: 780px; margin: 2.5rem auto; padding: 0 1rem; line-height: 1.5; color: #111; }
-    code { background: #f3f4f6; padding: 0.1rem 0.35rem; border-radius: 4px; }
-    li { margin: 0.45rem 0; }
-  </style>
-</head>
-<body>
-  <h1>Servus Blueprints Catalog</h1>
-  <p>Static <code>servus-catalog/v1</code> distribution for Servus Panel.</p>
-  <ul>
-    <li>Catalog JSON: <a href="/catalog.json">/catalog.json</a> (version <code>${escapeHtml(catalogVersion)}</code>, sha256 <code>${escapeHtml(sha256.slice(0, 16))}...</code>)</li>
-    <li>Blueprint Schema: <a href="/schema/servus-blueprint-v1.schema.json">/schema/servus-blueprint-v1.schema.json</a></li>
-  </ul>
-  <h2>Blueprints (${catalogTemplates.length})</h2>
-  <ul>
-      ${listItems}
-  </ul>
-</body>
-</html>
-`,
+    renderCatalogHtml({
+      catalogVersion,
+      generatedAt,
+      sha256,
+      publicSchemaUrl: PUBLIC_SCHEMA_URL,
+      remoteBlueprints: catalogTemplates,
+    }),
   );
 
   console.log(`Built dist/catalog.json (${catalogTemplates.length} templates, sha256=${sha256})`);

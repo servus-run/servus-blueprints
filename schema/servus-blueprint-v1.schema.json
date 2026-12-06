@@ -12,6 +12,7 @@
     "tagline",
     "category",
     "version",
+    "publisher",
     "description",
     "setup",
     "defaultProfile",
@@ -184,11 +185,15 @@
   "$defs": {
     "composeName": {
       "type": "string",
-      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$"
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
     },
-    "slotKey": {
+    "inputKey": {
       "type": "string",
-      "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,39}$"
+      "pattern": "^[a-z][a-zA-Z0-9_]{0,63}$"
+    },
+    "domainSlotKey": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,31}$"
     },
     "safeTarget": {
       "type": "string",
@@ -203,7 +208,7 @@
           "additionalProperties": false,
           "required": ["input", "equals"],
           "properties": {
-            "input": { "$ref": "#/$defs/slotKey" },
+            "input": { "$ref": "#/$defs/inputKey" },
             "equals": { "type": ["string", "number", "boolean"] }
           }
         },
@@ -212,7 +217,7 @@
           "additionalProperties": false,
           "required": ["input", "notEquals"],
           "properties": {
-            "input": { "$ref": "#/$defs/slotKey" },
+            "input": { "$ref": "#/$defs/inputKey" },
             "notEquals": { "type": ["string", "number", "boolean"] }
           }
         },
@@ -221,7 +226,7 @@
           "additionalProperties": false,
           "required": ["inputTruthy"],
           "properties": {
-            "inputTruthy": { "$ref": "#/$defs/slotKey" }
+            "inputTruthy": { "$ref": "#/$defs/inputKey" }
           }
         },
         {
@@ -229,15 +234,58 @@
           "additionalProperties": false,
           "required": ["inputFalsy"],
           "properties": {
-            "inputFalsy": { "$ref": "#/$defs/slotKey" }
+            "inputFalsy": { "$ref": "#/$defs/inputKey" }
           }
         },
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["domainPresent"],
+          "properties": {
+            "domainPresent": { "$ref": "#/$defs/domainSlotKey" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["domainAbsent"],
+          "properties": {
+            "domainAbsent": { "$ref": "#/$defs/domainSlotKey" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["all"],
+          "properties": {
+            "all": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 12,
+              "items": { "$ref": "#/$defs/condition" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["any"],
+          "properties": {
+            "any": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 12,
+              "items": { "$ref": "#/$defs/condition" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "deprecated": true,
+          "additionalProperties": false,
           "required": ["domainAssigned"],
           "properties": {
-            "domainAssigned": { "$ref": "#/$defs/slotKey" }
+            "domainAssigned": { "$ref": "#/$defs/domainSlotKey" }
           }
         }
       ]
@@ -247,7 +295,7 @@
       "additionalProperties": false,
       "required": ["key", "label", "type"],
       "properties": {
-        "key": { "$ref": "#/$defs/slotKey" },
+        "key": { "$ref": "#/$defs/inputKey" },
         "label": { "type": "string", "minLength": 1, "maxLength": 80 },
         "description": { "type": "string", "maxLength": 300 },
         "type": { "type": "string", "enum": ["text", "email", "password", "number", "boolean", "select"] },
@@ -258,7 +306,7 @@
         "max": { "type": "number" },
         "pattern": { "type": "string", "maxLength": 160 },
         "secret": { "type": "boolean" },
-        "group": { "type": "string", "enum": ["general", "advanced"] },
+        "group": { "type": "string", "enum": ["basic", "advanced"] },
         "options": {
           "type": "array",
           "minItems": 1,
@@ -280,7 +328,7 @@
       "additionalProperties": false,
       "required": ["key", "format", "bytes"],
       "properties": {
-        "key": { "$ref": "#/$defs/slotKey" },
+        "key": { "$ref": "#/$defs/inputKey" },
         "format": { "type": "string", "enum": ["base64url", "hex", "alphanumeric", "uuid"] },
         "bytes": { "type": "integer", "minimum": 16, "maximum": 64 },
         "prefix": { "type": "string", "maxLength": 24 }
@@ -291,7 +339,7 @@
       "additionalProperties": false,
       "required": ["key", "label", "service", "port"],
       "properties": {
-        "key": { "$ref": "#/$defs/slotKey" },
+        "key": { "$ref": "#/$defs/domainSlotKey" },
         "label": { "type": "string", "minLength": 1, "maxLength": 80 },
         "description": { "type": "string", "maxLength": 300 },
         "service": { "$ref": "#/$defs/composeName" },
@@ -321,6 +369,7 @@
         "description": { "type": "string", "maxLength": 200 },
         "services": {
           "type": "object",
+          "propertyNames": { "$ref": "#/$defs/composeName" },
           "additionalProperties": { "$ref": "#/$defs/serviceResources" }
         }
       }

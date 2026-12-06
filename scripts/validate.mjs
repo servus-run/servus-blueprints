@@ -25,20 +25,177 @@ const CATEGORIES = new Set([
 ]);
 
 const ID_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
-const SLOT_KEY_RE = /^[a-zA-Z][a-zA-Z0-9_]{0,39}$/;
-const COMPOSE_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$/;
+const INPUT_KEY_RE = /^[a-z][a-zA-Z0-9_]{0,63}$/;
+const DOMAIN_KEY_RE = /^[a-z][a-z0-9_-]{0,31}$/;
+const COMPOSE_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 const PROFILE_ID_RE = /^[a-z0-9][a-z0-9-]{0,30}$/;
 const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 const SUBDOMAIN_RE = /^[a-z0-9][a-z0-9-]{0,30}$/;
 const DURATION_RE = /^\d+(ms|s|m|h)$/;
-const PLACEHOLDER_RE = /\{\{([a-zA-Z0-9_.]+(?:\|[^{}]*)?)\}\}/g;
+const PLACEHOLDER_RE = /\{\{([^{}]+)\}\}/g;
+const ALLOWED_PLACEHOLDER_RE =
+  /^(?:workload\.name|project\.name|inputs\.[a-z][a-zA-Z0-9_]{0,63}|secrets\.[a-z][a-zA-Z0-9_]{0,63}|domains\.[a-z][a-z0-9_-]{0,31}\.(?:host|scheme|url|port))(?:\|[^{}]*)?$/;
 const IMAGE_RE = /^(?:[a-z0-9.-]+(?::\d+)?\/)?[a-z0-9._-]+(?:\/[a-z0-9._-]+)*(?::[A-Za-z0-9_][A-Za-z0-9._-]{0,127}|@sha256:[a-f0-9]{64})$/;
+const UNSAFE_TARGET_PREFIXES = ['/proc', '/sys', '/dev', '/run', '/var/run'];
 
 const MAX_CONFIG_FILE_BYTES = 65536;
 const MAX_TOTAL_CONFIG_BYTES = 196608;
+const MAX_CONDITION_DEPTH = 8;
 
 function fail(message) {
   throw new Error(message);
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function matchesSchemaType(value, expectedType) {
+  switch (expectedType) {
+    case 'object':
+      return isPlainObject(value);
+    case 'array':
+      return Array.isArray(value);
+    case 'string':
+      return typeof value === 'string';
+    case 'number':
+      return typeof value === 'number' && Number.isFinite(value);
+    case 'integer':
+      return typeof value === 'number' && Number.isInteger(value);
+    case 'boolean':
+      return typeof value === 'boolean';
+    case 'null':
+      return value === null;
+    default:
+      return false;
+  }
+}
+
+function collectSchemaErrors(rootSchema, value, node, path = '$', depth = 0) {
+  if (depth > 64) return [`${path}: schema validation exceeded maximum recursion depth.`];
+  if (!node || typeof node !== 'object') return [];
+
+  if (node.$ref) {
+    const refPrefix = '#/$defs/';
+    if (!node.$ref.startsWith(refPrefix)) {
+      return [`${path}: unsupported schema $ref "${node.$ref}".`];
+    }
+    const defName = node.$ref.slice(refPrefix.length);
+    const defNode = rootSchema.$defs?.[defName];
+    if (!defNode) {
+      return [`${path}: missing schema definition "${node.$ref}".`];
+    }
+    return collectSchemaErrors(rootSchema, value, defNode, path, depth + 1);
+  }
+
+  if ('const' in node && value !== node.const) {
+    return [`${path}: expected constant ${JSON.stringify(node.const)}.`];
+  }
+
+  if (Array.isArray(node.enum) && !node.enum.includes(value)) {
+    return [`${path}: value ${JSON.stringify(value)} is not in enum [${node.enum.join(', ')}].`];
+  }
+
+  if (node.type !== undefined) {
+    const allowedTypes = Array.isArray(node.type) ? node.type : [node.type];
+    if (!allowedTypes.some(t => matchesSchemaType(value, t))) {
+      return [`${path}: expected type ${allowedTypes.join(' | ')}.`];
+    }
+  }
+
+  if (node.not) {
+    const notErrors = collectSchemaErrors(rootSchema, value, node.not, path, depth + 1);
+    if (notErrors.length === 0) {
+      return [`${path}: value matched forbidden "not" schema.`];
+    }
+  }
+
+  if (Array.isArray(node.oneOf)) {
+    const branchErrors = node.oneOf.map(branch => collectSchemaErrors(rootSchema, value, branch, path, depth + 1));
+    const matchedCount = branchErrors.filter(errs => errs.length === 0).length;
+    if (matchedCount !== 1) {
+      return [`${path}: value must match exactly one oneOf branch (matched ${matchedCount}).`];
+    }
+  }
+
+  const errors = [];
+
+  if (typeof value === 'string') {
+    const charLen = [...value].length;
+    if (node.minLength !== undefined && charLen < node.minLength) {
+      errors.push(`${path}: string length ${charLen} is less than minLength ${node.minLength}.`);
+    }
+    if (node.maxLength !== undefined && charLen > node.maxLength) {
+      errors.push(`${path}: string length ${charLen} exceeds maxLength ${node.maxLength}.`);
+    }
+    if (node.pattern !== undefined && !new RegExp(node.pattern).test(value)) {
+      errors.push(`${path}: string "${value}" does not match pattern ${node.pattern}.`);
+    }
+    if (node.format === 'uri') {
+      try {
+        new URL(value);
+      } catch {
+        errors.push(`${path}: invalid URI "${value}".`);
+      }
+    }
+  }
+
+  if (typeof value === 'number') {
+    if (node.minimum !== undefined && value < node.minimum) {
+      errors.push(`${path}: ${value} is less than minimum ${node.minimum}.`);
+    }
+    if (node.exclusiveMinimum !== undefined && value <= node.exclusiveMinimum) {
+      errors.push(`${path}: ${value} must be > ${node.exclusiveMinimum}.`);
+    }
+    if (node.maximum !== undefined && value > node.maximum) {
+      errors.push(`${path}: ${value} exceeds maximum ${node.maximum}.`);
+    }
+  }
+
+  if (Array.isArray(value)) {
+    if (node.minItems !== undefined && value.length < node.minItems) {
+      errors.push(`${path}: array has ${value.length} items (minItems ${node.minItems}).`);
+    }
+    if (node.maxItems !== undefined && value.length > node.maxItems) {
+      errors.push(`${path}: array has ${value.length} items (maxItems ${node.maxItems}).`);
+    }
+    if (node.items) {
+      for (let i = 0; i < value.length; i += 1) {
+        errors.push(...collectSchemaErrors(rootSchema, value[i], node.items, `${path}[${i}]`, depth + 1));
+      }
+    }
+  }
+
+  if (isPlainObject(value)) {
+    if (Array.isArray(node.required)) {
+      for (const reqKey of node.required) {
+        if (!Object.hasOwn(value, reqKey)) {
+          errors.push(`${path}: missing required property "${reqKey}".`);
+        }
+      }
+    }
+    for (const [k, v] of Object.entries(value)) {
+      if (node.propertyNames) {
+        errors.push(...collectSchemaErrors(rootSchema, k, node.propertyNames, `${path}.<key:${k}>`, depth + 1));
+      }
+      if (node.properties && Object.hasOwn(node.properties, k)) {
+        errors.push(...collectSchemaErrors(rootSchema, v, node.properties[k], `${path}.${k}`, depth + 1));
+      } else if (node.additionalProperties === false) {
+        errors.push(`${path}: unexpected property "${k}".`);
+      } else if (node.additionalProperties && typeof node.additionalProperties === 'object') {
+        errors.push(...collectSchemaErrors(rootSchema, v, node.additionalProperties, `${path}.${k}`, depth + 1));
+      }
+    }
+  }
+
+  return errors;
+}
+
+function validateSchema(schema, blueprint, context) {
+  const errors = collectSchemaErrors(schema, blueprint, schema, context);
+  if (errors.length > 0) {
+    fail(`${context}: schema validation failed:\n  - ${errors.join('\n  - ')}`);
+  }
 }
 
 function assertSafeTarget(target, context) {
@@ -50,6 +207,9 @@ function assertSafeTarget(target, context) {
   }
   if (/[\x00-\x1f\x7f]/.test(target)) {
     fail(`${context}: control characters are forbidden in target path.`);
+  }
+  if (UNSAFE_TARGET_PREFIXES.some(prefix => target === prefix || target.startsWith(`${prefix}/`))) {
+    fail(`${context}: target path "${target}" uses a restricted container prefix.`);
   }
 }
 
@@ -72,25 +232,71 @@ function assertNoNestedPlaceholders(value, context) {
   }
 }
 
-function validateCondition(when, inputKeys, domainKeys, context) {
-  if (!when) return;
-  if (typeof when !== 'object' || Array.isArray(when)) {
+function validateCondition(when, inputKeys, domainKeys, context, depth = 0) {
+  if (when === undefined) return;
+  if (depth > MAX_CONDITION_DEPTH) {
+    fail(`${context}: condition nesting exceeds maximum depth (${MAX_CONDITION_DEPTH}).`);
+  }
+  if (!isPlainObject(when)) {
     fail(`${context}: "when" must be an object.`);
   }
-  if ('inputTruthy' in when) {
-    if (!inputKeys.has(when.inputTruthy)) fail(`${context}: unknown condition input "${when.inputTruthy}".`);
+  const keys = Object.keys(when);
+  if (keys.length === 1 && 'inputTruthy' in when) {
+    if (typeof when.inputTruthy !== 'string' || !inputKeys.has(when.inputTruthy)) {
+      fail(`${context}: unknown condition input "${when.inputTruthy}".`);
+    }
     return;
   }
-  if ('inputFalsy' in when) {
-    if (!inputKeys.has(when.inputFalsy)) fail(`${context}: unknown condition input "${when.inputFalsy}".`);
+  if (keys.length === 1 && 'inputFalsy' in when) {
+    if (typeof when.inputFalsy !== 'string' || !inputKeys.has(when.inputFalsy)) {
+      fail(`${context}: unknown condition input "${when.inputFalsy}".`);
+    }
     return;
   }
-  if ('domainAssigned' in when) {
-    if (!domainKeys.has(when.domainAssigned)) fail(`${context}: unknown condition domain "${when.domainAssigned}".`);
+  if (keys.length === 1 && 'domainPresent' in when) {
+    if (typeof when.domainPresent !== 'string' || !domainKeys.has(when.domainPresent)) {
+      fail(`${context}: unknown condition domain "${when.domainPresent}".`);
+    }
     return;
   }
-  if ('input' in when && ('equals' in when || 'notEquals' in when)) {
-    if (!inputKeys.has(when.input)) fail(`${context}: unknown condition input "${when.input}".`);
+  if (keys.length === 1 && 'domainAbsent' in when) {
+    if (typeof when.domainAbsent !== 'string' || !domainKeys.has(when.domainAbsent)) {
+      fail(`${context}: unknown condition domain "${when.domainAbsent}".`);
+    }
+    return;
+  }
+  if (keys.length === 1 && 'domainAssigned' in when) {
+    if (typeof when.domainAssigned !== 'string' || !domainKeys.has(when.domainAssigned)) {
+      fail(`${context}: unknown condition domain "${when.domainAssigned}".`);
+    }
+    return;
+  }
+  if (keys.length === 2 && 'input' in when && ('equals' in when || 'notEquals' in when)) {
+    if (typeof when.input !== 'string' || !inputKeys.has(when.input)) {
+      fail(`${context}: unknown condition input "${when.input}".`);
+    }
+    const cmpVal = 'equals' in when ? when.equals : when.notEquals;
+    if (!['string', 'number', 'boolean'].includes(typeof cmpVal)) {
+      fail(`${context}: condition comparison value must be string, number, or boolean.`);
+    }
+    return;
+  }
+  if (keys.length === 1 && 'all' in when) {
+    if (!Array.isArray(when.all) || when.all.length < 1 || when.all.length > 12) {
+      fail(`${context}: "all" condition must be an array of 1..12 conditions.`);
+    }
+    when.all.forEach((child, idx) =>
+      validateCondition(child, inputKeys, domainKeys, `${context}.all[${idx}]`, depth + 1),
+    );
+    return;
+  }
+  if (keys.length === 1 && 'any' in when) {
+    if (!Array.isArray(when.any) || when.any.length < 1 || when.any.length > 12) {
+      fail(`${context}: "any" condition must be an array of 1..12 conditions.`);
+    }
+    when.any.forEach((child, idx) =>
+      validateCondition(child, inputKeys, domainKeys, `${context}.any[${idx}]`, depth + 1),
+    );
     return;
   }
   fail(`${context}: unrecognized condition shape.`);
@@ -100,6 +306,9 @@ function validatePlaceholders(value, inputKeys, secretKeys, domainKeys, context)
   assertNoNestedPlaceholders(value, context);
   for (const match of value.matchAll(PLACEHOLDER_RE)) {
     const rawExpr = match[1];
+    if (!ALLOWED_PLACEHOLDER_RE.test(rawExpr)) {
+      fail(`${context}: unsupported placeholder "{{${rawExpr}}}".`);
+    }
     const sep = rawExpr.indexOf('|');
     const path = sep === -1 ? rawExpr : rawExpr.slice(0, sep);
     if (path === 'workload.name' || path === 'project.name') continue;
@@ -124,7 +333,11 @@ function evaluateCondition(when, inputs, assignedDomains) {
   if (!when) return true;
   if ('inputTruthy' in when) return Boolean(inputs[when.inputTruthy]);
   if ('inputFalsy' in when) return !inputs[when.inputFalsy];
+  if ('domainPresent' in when) return assignedDomains.has(when.domainPresent);
+  if ('domainAbsent' in when) return !assignedDomains.has(when.domainAbsent);
   if ('domainAssigned' in when) return assignedDomains.has(when.domainAssigned);
+  if ('all' in when) return when.all.every(item => evaluateCondition(item, inputs, assignedDomains));
+  if ('any' in when) return when.any.some(item => evaluateCondition(item, inputs, assignedDomains));
   if ('equals' in when) return inputs[when.input] === when.equals;
   return inputs[when.input] !== when.notEquals;
 }
@@ -148,6 +361,7 @@ function validateBlueprint(dirName, raw) {
   if (typeof raw.description !== 'string' || raw.description.length < 1 || raw.description.length > 2000) fail(`${prefix}: invalid description.`);
   if (!CATEGORIES.has(raw.category)) fail(`${prefix}: unsupported category "${raw.category}".`);
   if (typeof raw.version !== 'string' || raw.version.length < 1 || raw.version.length > 40) fail(`${prefix}: invalid version.`);
+  if (typeof raw.publisher !== 'string' || raw.publisher.trim().length < 1 || raw.publisher.length > 120) fail(`${prefix}: invalid publisher.`);
   if (typeof raw.setup !== 'string' || raw.setup.length < 1 || raw.setup.length > 2000) fail(`${prefix}: invalid setup.`);
 
   const inputs = raw.inputs ?? [];
@@ -173,9 +387,9 @@ function validateBlueprint(dirName, raw) {
     return keys;
   };
 
-  const inputKeys = collectUnique(inputs, 'key', SLOT_KEY_RE, 'input');
-  const secretKeys = collectUnique(secrets, 'key', SLOT_KEY_RE, 'secret');
-  const domainKeys = collectUnique(domains, 'key', SLOT_KEY_RE, 'domain');
+  const inputKeys = collectUnique(inputs, 'key', INPUT_KEY_RE, 'input');
+  const secretKeys = collectUnique(secrets, 'key', INPUT_KEY_RE, 'secret');
+  const domainKeys = collectUnique(domains, 'key', DOMAIN_KEY_RE, 'domain');
   const profileIds = collectUnique(profiles, 'id', PROFILE_ID_RE, 'profile');
   const serviceNames = collectUnique(services, 'name', COMPOSE_NAME_RE, 'service');
   const fileKeys = collectUnique(files, 'key', COMPOSE_NAME_RE, 'file');
@@ -183,8 +397,24 @@ function validateBlueprint(dirName, raw) {
   const networkNames = collectUnique(networks, 'name', COMPOSE_NAME_RE, 'network');
 
   for (const field of inputs) {
+    if (!['text', 'email', 'password', 'select', 'boolean', 'number'].includes(field.type)) {
+      fail(`${prefix}: input "${field.key}" has unsupported type "${field.type}".`);
+    }
     if (field.type === 'select' && (!Array.isArray(field.options) || field.options.length === 0)) {
       fail(`${prefix}: select input "${field.key}" must define options.`);
+    }
+    if (field.group !== undefined && field.group !== 'basic' && field.group !== 'advanced') {
+      fail(`${prefix}: input "${field.key}" has invalid group "${field.group}".`);
+    }
+    if (field.pattern !== undefined) {
+      if (typeof field.pattern !== 'string' || field.pattern.length > 256) {
+        fail(`${prefix}: input "${field.key}" has invalid pattern.`);
+      }
+      try {
+        new RegExp(field.pattern);
+      } catch {
+        fail(`${prefix}: input "${field.key}" has invalid regex pattern "${field.pattern}".`);
+      }
     }
   }
   for (const sec of secrets) {
@@ -421,7 +651,7 @@ function compileSyntheticCompose(blueprint) {
 
 function main() {
   const withDocker = process.argv.includes('--docker');
-  JSON.parse(readFileSync(SCHEMA_FILE, 'utf8'));
+  const schema = JSON.parse(readFileSync(SCHEMA_FILE, 'utf8'));
 
   const entries = readdirSync(BLUEPRINTS_DIR)
     .filter(name => statSync(join(BLUEPRINTS_DIR, name)).isDirectory())
@@ -431,6 +661,7 @@ function main() {
   for (const dir of entries) {
     const bpPath = join(BLUEPRINTS_DIR, dir, 'blueprint.json');
     const blueprint = JSON.parse(readFileSync(bpPath, 'utf8'));
+    validateSchema(schema, blueprint, `blueprints/${dir}/blueprint.json`);
     validateBlueprint(dir, blueprint);
 
     if (withDocker) {

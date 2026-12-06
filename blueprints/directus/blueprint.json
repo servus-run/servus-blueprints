@@ -19,7 +19,7 @@
   "docsUrl": "https://docs.directus.io",
   "sourceUrl": "https://github.com/directus/directus",
   "license": "BSL-1.1",
-  "setup": "Sign in to Directus Studio with the configured administrator email and password.",
+  "setup": "Sign in to Directus Studio with your configured administrator email and password. If you left the password blank, open the app service Overview (Application credentials) or Environment (Reveal) panel after deploy to view and copy ADMIN_PASSWORD.",
   "inputs": [
     {
       "key": "adminEmail",

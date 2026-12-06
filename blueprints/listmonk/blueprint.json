@@ -19,7 +19,7 @@
   "docsUrl": "https://listmonk.app/docs/",
   "sourceUrl": "https://github.com/knadh/listmonk",
   "license": "AGPL-3.0",
-  "setup": "Sign in with the configured administrator username and password, then configure your SMTP server in Settings.",
+  "setup": "Sign in with your configured administrator username and password, then configure your SMTP server in Settings. If you left the password blank, open the app service Overview (Application credentials) or Environment (Reveal) panel after deploy to view and copy LISTMONK_ADMIN_PASSWORD.",
   "inputs": [
     {
       "key": "adminUser",

@@ -19,7 +19,7 @@
   "docsUrl": "https://www.meilisearch.com/docs",
   "sourceUrl": "https://github.com/meilisearch/meilisearch",
   "license": "MIT",
-  "setup": "Use the generated MEILI_MASTER_KEY from the workload configuration view to authenticate indexing requests.",
+  "setup": "After deploy, open the app service Overview (Application credentials) or Environment (Reveal) panel to view and copy the generated MEILI_MASTER_KEY for authenticating indexing and search API requests.",
   "inputs": [
     {
       "key": "environmentMode",
